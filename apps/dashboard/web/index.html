@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Has Your Walk Changed?</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1d2330; --muted: #5d6677; --line: #dde1e8;
+    --accent: #2457c5; --accent-ink: #ffffff; --warn: #a4400c; --ok: #1f7a3d; --danger: #b3261e;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171c; --card: #1d2128; --ink: #e7eaf0; --muted: #9aa3b2; --line: #313743;
+            --accent: #7ea6ff; --accent-ink: #0b1020; --warn: #f0a46c; --ok: #6fd08f; --danger: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .subtitle { margin: 0 0 6px; color: var(--muted); }
+  #status { color: var(--muted); font-size: 13px; }
+  main { padding: 8px 24px 32px; }
+  .note { color: var(--muted); font-size: 13px; max-width: 60em; margin: 0 0 16px; }
+  #message { min-height: 1.5em; margin: 0 0 12px; font-weight: 600; }
+  #message.error { color: var(--danger); }
+  #message.done { color: var(--ok); }
+  #people { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .card.ignored { opacity: 0.72; }
+  .top { display: flex; gap: 12px; align-items: flex-start; }
+  .face { width: 112px; height: 112px; border-radius: 8px; background: var(--line); object-fit: cover; flex: none; }
+  .noface { width: 112px; height: 112px; border-radius: 8px; background: var(--line); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 12px; flex: none; }
+  .who { min-width: 0; }
+  .name { font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+  .name.unnamed { color: var(--muted); font-weight: 500; font-style: italic; }
+  .id { color: var(--muted); font-size: 13px; }
+  .facts { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .badge { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+  .badge.ok { color: var(--ok); border-color: currentColor; }
+  .badge.warn { color: var(--warn); border-color: currentColor; }
+  form { display: flex; gap: 6px; align-items: center; margin: 0; }
+  .unit { color: var(--muted); font-size: 13px; }
+  input[type=text], input[type=number], select { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.danger { color: var(--danger); border-color: currentColor; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  label.small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* a scored person's card is a whole row: controls on the left, the walking-speed trend on the right */
+  .card.scored { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(270px, 340px) 1fr; gap: 16px; }
+  @media (max-width: 760px) { .card.scored { grid-template-columns: 1fr; } }
+  .controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .trend { min-width: 0; }
+  .trend h2 { font-size: 15px; margin: 0 0 2px; }
+  .trend .note { margin: 0 0 8px; font-size: 12px; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .panel { position: relative; border: 1px solid var(--line); border-radius: 8px; padding: 8px 8px 4px; }
+  .panel h3 { font-size: 13px; font-weight: 600; margin: 0; }
+  .panel .state { color: var(--muted); font-size: 12px; }
+  .panel .badges { margin: 2px 0 4px; }
+  .panel svg { display: block; width: 100%; height: auto; margin-top: 4px; overflow: visible; }
+  .panel details { font-size: 12px; color: var(--muted); margin: 2px 0 2px; }
+  .panel table { border-collapse: collapse; margin-top: 4px; color: var(--ink); }
+  .panel th, .panel td { text-align: right; padding: 1px 6px; font-variant-numeric: tabular-nums; }
+  .panel th:first-child, .panel td:first-child { text-align: left; }
+  svg .grid { stroke: var(--line); stroke-width: 1; }
+  svg .tick { fill: var(--muted); font-size: 10px; }
+  svg .band { fill: var(--accent); fill-opacity: 0.14; }
+  svg .base { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; }
+  svg .recent { stroke: var(--accent); stroke-width: 2; fill: none; }
+  svg .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; pointer-events: none; }
+  svg .dot.between { fill: var(--card); stroke: var(--accent); stroke-width: 1.5; }
+  svg .hit { fill: transparent; cursor: default; }
+  svg .hit:focus { outline: none; }
+  svg .hit:focus-visible + .dot, svg .hit:hover + .dot { stroke: var(--ink); }
+  .tip { position: absolute; pointer-events: none; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+         border-radius: 6px; padding: 4px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.18); white-space: nowrap; z-index: 2; }
+  .tip strong { font-variant-numeric: tabular-nums; }
+  .tip .muted { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .panel .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+  button.info { flex: none; width: 18px; height: 18px; padding: 0; border: 1.5px solid currentColor; border-radius: 50%; background: none; color: var(--muted); font: 600 11px/1 Georgia, serif; font-style: italic; }
+  button.info:hover { color: var(--accent); }
+  .tip.info { left: 6px; right: 6px; top: 30px; white-space: normal; padding: 6px 10px; font-size: 12px; line-height: 1.4; }
+  .tip.info p { margin: 0 0 6px; }
+  .tip.info p:last-child { margin: 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Has Your Walk Changed?</h1>
+  <p class="subtitle">Each person's walk, compared to their own baseline, on QNX</p>
+  <div id="status">Loading…</div>
+</header>
+<main>
+  <p class="note">Everyone the cameras have recognised by face. Name the people of the household; mark visitors as
+    ignored (still recognised, never scored); merge two entries that are the same person; remove an entry that is
+    nobody. People without a name are forgotten 7 days after they were last seen. A person is scored once seen in
+    3 segments. A height is optional: it only lets a change in walking speed be given in metres per second (about;
+    it assumes body length is 0.78 of height, which is not checked). Clear the field and press "Set height" to remove it.
+    Each scored person has a walking-speed trend against their own first walks: a wellness trend, not a diagnosis.</p>
+  <p id="message" role="status" aria-live="polite"></p>
+  <div id="people"></div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

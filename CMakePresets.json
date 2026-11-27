@@ -1,0 +1,27 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "qnx-x86_64",
+      "displayName": "QNX SDP 8.0, x86_64 (QEMU image)",
+      "description": "Cross-compile with qcc/q++. Run 'source ~/qnx800/qnxsdp-env.sh' first.",
+      "binaryDir": "${sourceDir}/build/qnx-x86_64",
+      "toolchainFile": "${sourceDir}/cmake/qnx800-x86_64.toolchain.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "host",
+      "displayName": "Linux host (portable code and unit tests only)",
+      "binaryDir": "${sourceDir}/build/host",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "qnx-x86_64", "configurePreset": "qnx-x86_64" },
+    { "name": "host", "configurePreset": "host" }
+  ],
+  "testPresets": [
+    { "name": "host", "configurePreset": "host", "output": { "outputOnFailure": true } }
+  ]
+}

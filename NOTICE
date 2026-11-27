@@ -1,0 +1,11 @@
+Has Your Walk Changed?
+Copyright 2026 Abishek Muthian
+
+The gait-timing method follows:
+C.-S. Hii et al., "Automated Gait Analysis Based on a Marker-Free Pose Estimation Model," Sensors 23 (2023), 6489.
+
+This product uses the MediaPipe Pose Landmarker (heavy) model files, which retain their
+upstream copyright and licence terms. They are not included in this repository.
+
+The face models YuNet (MIT) and SFace (Apache 2.0) from the OpenCV Zoo are downloaded and
+converted by tools/fetch_face_models.sh; they are not included in this repository.

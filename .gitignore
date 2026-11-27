@@ -1,0 +1,27 @@
+# secrets
+.env
+
+# camera recordings of the home, and pose landmarks derived from them
+testdata/clips/
+testdata/landmarks/
+testdata/live/
+testdata/labels/
+
+# QEMU image: generated files, SSH host keys and local options (rebuilt with mkqnximage)
+image/
+
+# build output
+build/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# Devpost submission draft (pasted into Devpost, not part of the repository)
+devpost-submission.md
+
+# Working notes kept private (plan, status, decision log)
+PLAN.md
+hackathon-journey.md
+AGENT.md
