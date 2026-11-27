@@ -1,0 +1,65 @@
+  <!-- Has Your Walk Changed?: the four programs, started and watched over by slm. gait-setup.sh
+       (root, once per boot) sets owners and modes; gait-resmgr counts as up when /dev/gait exists;
+       the other three depend on it "stateless": a restart of gait-resmgr leaves them running (they
+       wait for /dev/gait themselves). Each program runs as its own user in group 600 and, with
+       a security policy, as its own security type (qnx-image/policy.txt). A program that dies is started
+       again after 5 s, then 10, 15, ... while it keeps dying (slm -R 30/hour in
+       ifs_start.~30.builtin; the host watchdog starts anything slm gave up on). -->
+  <SLM:component name="gait-setup">
+    <SLM:depend>root-fs</SLM:depend>
+    <SLM:command>/data/gait-setup.sh</SLM:command>
+    <SLM:args>boot</SLM:args>
+    <SLM:waitfor wait="exits" />
+    SLMTYPE_P(slm_t)
+  </SLM:component>
+
+  <SLM:component name="gait-resmgr">
+    <SLM:depend>gait-setup</SLM:depend>
+    <SLM:command>/data/gait-launch.sh</SLM:command>
+    <SLM:args>resmgr</SLM:args>
+    <SLM:stdout iomode="a">/data/gait/resmgr.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/gait/resmgr.log</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/gait/status</SLM:waitfor>
+    <SLM:repair backoff="5">restart</SLM:repair>
+    <SLM:stop timeout="30000">TERM</SLM:stop>
+    SLMTYPE_P(gait_resmgr_t)
+    SUBST_P(<SLM:user>601:600</SLM:user>)
+  </SLM:component>
+
+  <SLM:component name="gait-capture">
+    <SLM:depend state="stateless">gait-resmgr</SLM:depend>
+    <SLM:depend>network-init</SLM:depend>
+    <SLM:command>/data/gait-launch.sh</SLM:command>
+    <SLM:args>capture</SLM:args>
+    <SLM:stdout iomode="a">/data/gait/capture.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/gait/capture.log</SLM:stderr>
+    <SLM:repair backoff="5">restart</SLM:repair>
+    <SLM:stop timeout="30000">TERM</SLM:stop>
+    SLMTYPE_P(gait_capture_t)
+    SUBST_P(<SLM:user>602:600</SLM:user>)
+  </SLM:component>
+
+  <SLM:component name="gait-analyse">
+    <SLM:depend state="stateless">gait-resmgr</SLM:depend>
+    <SLM:command>/data/gait-launch.sh</SLM:command>
+    <SLM:args>analyse</SLM:args>
+    <SLM:stdout iomode="a">/data/gait/analyse.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/gait/analyse.log</SLM:stderr>
+    <SLM:repair backoff="5">restart</SLM:repair>
+    <SLM:stop timeout="30000">TERM</SLM:stop>
+    SLMTYPE_P(gait_analyse_t)
+    SUBST_P(<SLM:user>603:600</SLM:user>)
+  </SLM:component>
+
+  <SLM:component name="gait-dashboard">
+    <SLM:depend state="stateless">gait-resmgr</SLM:depend>
+    <SLM:depend>network-init</SLM:depend>
+    <SLM:command>/data/gait-launch.sh</SLM:command>
+    <SLM:args>dashboard</SLM:args>
+    <SLM:stdout iomode="a">/data/gait/dashboard.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/gait/dashboard.log</SLM:stderr>
+    <SLM:repair backoff="5">restart</SLM:repair>
+    <SLM:stop timeout="30000">TERM</SLM:stop>
+    SLMTYPE_P(gait_dashboard_t)
+    SUBST_P(<SLM:user>604:600</SLM:user>)
+  </SLM:component>

@@ -25,10 +25,13 @@
 // client's priority carries over to this thread while it handles the client's message (QNX
 // message passing), so a request from gait-analyse runs at gait-analyse's priority.
 //
-// Usage: gait-resmgr [--path /dev/gait] [--people DIR] [--segments DIR] [--match S]
+// Usage: gait-resmgr [--path /dev/gait] [--people DIR] [--segments DIR] [--match S] [--group GID]
 //   --people DIR    the people directory (default /data/gait/people)
 //   --segments DIR  gait-capture's segments, for "settled until" (default /data/gait/segments)
 //   --match S       similarity needed to be a known person (default 0.40)
+//   --group GID     the files under the path belong to this program's user and group GID, and the
+//                   group gets the owner's rights (ctl 0660, people 0440, ...): for clients that run
+//                   as non-root users of that group. Default: owner root, no group rights.
 // Needs root (or the PROCMGR_AID_PATHSPACE ability) to attach the path. SIGTERM or SIGINT ends it.
 #include <algorithm>
 #include <cerrno>
@@ -108,10 +111,16 @@ std::unordered_map<iofunc_ocb_t*, Open> g_opens;  // one thread, so no lock
 iofunc_notify_t g_notify[3];
 resmgr_io_funcs_t g_io;
 
+// --group: the files' group, which gets the owner's rights (for clients running as non-root
+// users of that group). Without it, as before: owner root (the usual user), no group rights.
+bool g_haveGroup = false;
+gid_t g_group = 0;
+
 void initAttr(iofunc_attr_t& a, mode_t mode) {
+    if (g_haveGroup) mode |= (mode & 0700) >> 3;
     iofunc_attr_init(&a, mode, &g_dirAttr, nullptr);
-    a.uid = 0;
-    a.gid = 0;
+    a.uid = getuid();
+    a.gid = g_group;
     a.nlink = 1;  // iofunc_open refuses an attribute with no links (ENOENT), as for an unlinked file
 }
 
@@ -321,7 +330,7 @@ int ioCloseOcb(resmgr_context_t* ctp, void* reserved, RESMGR_OCB_T* ocb) {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: gait-resmgr [--path /dev/gait] [--people DIR] [--segments DIR] [--match S]\n");
+    std::fprintf(stderr, "usage: gait-resmgr [--path /dev/gait] [--people DIR] [--segments DIR] [--match S] [--group GID]\n");
     return 2;
 }
 
@@ -335,7 +344,13 @@ int run(int argc, char** argv) {
         else if (a == "--people" && more) peopleDir = argv[++i];
         else if (a == "--segments" && more) segments = argv[++i];
         else if (a == "--match" && more) options.match = static_cast<float>(std::atof(argv[++i]));
-        else return usage();
+        else if (a == "--group" && more) {
+            char* end = nullptr;
+            const long g = std::strtol(argv[++i], &end, 10);
+            if (!end || *end || g < 0) return usage();
+            g_haveGroup = true;
+            g_group = static_cast<gid_t>(g);
+        } else return usage();
     }
     if (path.empty() || path[0] != '/' || !(options.match > 0 && options.match < 1)) return usage();
 
@@ -363,8 +378,8 @@ int run(int argc, char** argv) {
     IOFUNC_NOTIFY_INIT(g_notify);
 
     iofunc_attr_init(&g_dirAttr, S_IFDIR | 0555, nullptr, nullptr);
-    g_dirAttr.uid = 0;
-    g_dirAttr.gid = 0;
+    g_dirAttr.uid = getuid();
+    g_dirAttr.gid = g_group;
     g_dirAttr.nlink = 2;
     initAttr(g_status.attr, S_IFREG | 0444);
     initAttr(g_people.attr, S_IFREG | 0400);

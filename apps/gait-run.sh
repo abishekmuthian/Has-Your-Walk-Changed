@@ -21,6 +21,14 @@
 #   CAPTURE_ARGS="--replay /data/clips/walk.mp4 --loop"   (no camera: replay a recording)
 # Never put a camera address here: gait-capture reads it from /data/gait/camera.conf.
 # (Functions are do_start, do_stop, ...: "stop" is a built-in alias of QNX's ksh, kill -STOP.)
+#
+# On an image built by tools/qnx_vm.sh build, slm starts the four programs at boot and restarts
+# them (qnx-image/snippets/slm.gait); there are no loops. The same commands then drive slm:
+#   start    slmctl start for all four (gait-resmgr first, as its dependents need it)
+#   stop     slmctl stop in the same order as above (SIGTERM, SIGKILL after 30 s), waiting for each
+#   status   the same "loop for X:" lines (running = the program runs under slm), for the host scripts
+# run.stop still marks a deliberate stop for the host watchdog; a reboot starts everything again
+# (gait-setup.sh removes run.stop at boot).
 DIR=/data/gait
 BIN=/data
 STOP=$DIR/run.stop
@@ -33,6 +41,10 @@ PROGS="gait-resmgr gait-capture gait-analyse gait-dashboard"
 [ -f $DIR/run.conf ] && . $DIR/run.conf
 
 log() { echo "$(date -u '+%Y-%m-%d %H:%M:%S') $*" >> $DIR/run.log; }
+
+# slm runs the programs: it is there and knows our components.
+slm_mode() { [ -e /dev/slm ] && slmctl "listall" 2> /dev/null | grep -q '^gait-resmgr '; }
+pid_of() { pidin -F "%a %N" 2> /dev/null | awk -v n="$1" '$2 == n {print $1; exit}'; }
 
 running() { [ "$(pidin -P "$1" 2>/dev/null | wc -l)" -gt 1 ]; }
 
@@ -71,7 +83,36 @@ supervise() {
     rm -f $DIR/run-$what.pid
 }
 
+slm_start() {
+    rm -f $STOP
+    log "start (slm)"
+    slmctl "start gait-resmgr" "start gait-capture" "start gait-analyse" "start gait-dashboard" > /dev/null
+    waited=0
+    while [ $waited -lt 15 ] && [ ! -e /dev/gait/status ]; do sleep 1; waited=$((waited + 1)); done
+    sleep 2
+    do_status
+}
+
+slm_stop() {
+    touch $STOP
+    log "stop (slm)"
+    for group in "gait-capture gait-analyse gait-dashboard" gait-resmgr; do
+        for prog in $group; do slmctl "stop $prog" > /dev/null 2>&1; done
+        waited=0
+        while [ $waited -lt 35 ]; do
+            left=0
+            for prog in $group; do running $prog && left=1; done
+            [ $left = 0 ] && break
+            sleep 1; waited=$((waited + 1))
+        done
+        for prog in $group; do
+            if running $prog; then echo "$prog did not stop within 35 s"; else echo "$prog stopped"; fi
+        done
+    done
+}
+
 do_start() {
+    if slm_mode; then slm_start; return; fi
     mkdir -p $DIR && chmod 700 $DIR
     for what in $LOOPS; do
         if loop_alive $what; then echo "already running (loop for $what: pid $(cat $DIR/run-$what.pid)); use restart"; exit 1; fi
@@ -94,6 +135,7 @@ do_start() {
 }
 
 do_stop() {
+    if slm_mode; then slm_stop; return; fi
     touch $STOP
     log "stop"
     # gait-resmgr last: gait-analyse may be handing it a segment, the dashboard a command
@@ -115,7 +157,15 @@ do_stop() {
 }
 
 do_status() {
-    for what in $LOOPS; do
+    if slm_mode; then
+        for prog in $PROGS; do
+            what=${prog#gait-}
+            if running $prog; then echo "loop for $what: running (slm, pid $(pid_of $prog))"; else echo "loop for $what: not running (slm)"; fi
+        done
+        dead=$(slmctl "dead" 2> /dev/null | awk '/^gait-/ {printf "%s ", $1}')
+        [ -n "$dead" ] && echo "slm gave up on: $dead(gait-run.sh start brings them back)"
+    fi
+    slm_mode || for what in $LOOPS; do
         if loop_alive $what; then echo "loop for $what: running (pid $(cat $DIR/run-$what.pid))"; else echo "loop for $what: not running"; fi
     done
     for prog in $PROGS; do

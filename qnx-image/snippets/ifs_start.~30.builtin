@@ -1,0 +1,9 @@
+    # Has Your Walk Changed?: replaces the mkqnximage snippet snippets/ifs_start.~30.builtin (QNX SDP 8.0) to add
+    # slm -R 30/hour: the default of 2 restarts a minute means slm gives up on a program that keeps dying. Compare
+    # with the original after an SDP update.
+    #~30.builtin
+#if defined(OPT_SLM_yes)
+    START_P(slm_t) slm -Vvv -R 30/hour __IFS_PATH__/slm.cfg &
+#else
+    __IFS_PATH__/startup.sh
+#endif

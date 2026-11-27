@@ -38,7 +38,8 @@
 // The camera address holds a user name and password. It is read from a file that only its
 // owner may read (default /data/gait/camera.conf, mode 600, written by
 // tools/qnx_set_camera.sh), never from the command line, and never written to the log:
-// FFmpeg's messages are masked, and the camera's host name is replaced by "<camera>".
+// FFmpeg's messages are masked, and the camera's host name is replaced by "<camera>". While the
+// file does not exist yet (a new image), gait-capture waits for it, checking every 5 s.
 //
 // Usage: gait-capture [--camera-file PATH | --replay FILE [--loop]] [options]
 //   --dir DIR            output directory (default /data/gait)
@@ -979,6 +980,14 @@ int run(int argc, char** argv) {
 
     std::string source;
     if (s.replay.empty()) {
+        // A new image has no camera yet: wait for tools/qnx_set_camera.sh rather than exit and be
+        // restarted again and again (by slm or gait-run.sh). SIGTERM still ends it here.
+        struct stat st;
+        if (stat(s.cameraFile.c_str(), &st) != 0) {
+            logMsg("no camera file %s yet (tools/qnx_set_camera.sh); waiting for it", s.cameraFile.c_str());
+            while (stat(s.cameraFile.c_str(), &st) != 0) sleep(5);
+            sleep(2);  // tools/qnx_set_camera.sh gives it to this program's user just after writing it
+        }
         source = readCameraFile(s.cameraFile);
         g_cameraHost = hostOf(source);
     } else {

@@ -22,8 +22,10 @@ ip=$("$root/tools/qnx_vm.sh" ip < /dev/null)
 [ -n "$ip" ] || { echo "QNX image is not running. Run: tools/qnx_vm.sh start"; exit 1; }
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$root/image/known_hosts" -o LogLevel=ERROR)
 printf '%s\n' "$url" | ssh "${ssh_opts[@]}" "root@$ip" \
-    'umask 077 && mkdir -p /data/gait && chmod 700 /data/gait &&
+    'umask 077 && mkdir -p /data/gait &&
+     if [ -e /dev/slm ] && slmctl listall 2> /dev/null | grep -q "^gait-resmgr "; then slm=1; else slm=0; chmod 700 /data/gait; fi &&
      cat > /data/gait/camera.conf.new && chmod 600 /data/gait/camera.conf.new &&
-     mv -f /data/gait/camera.conf.new /data/gait/camera.conf && ls -l /data/gait/camera.conf' |
+     mv -f /data/gait/camera.conf.new /data/gait/camera.conf &&
+     if [ $slm = 1 ]; then /data/gait-setup.sh; fi && ls -l /data/gait/camera.conf' |
     sed -E 's#//[^/@ ]*@#//***:***@#g' || { echo "could not write the camera file"; exit 1; }
 echo "camera $cam set for gait-capture"

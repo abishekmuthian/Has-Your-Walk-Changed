@@ -1,0 +1,14 @@
+# Has Your Walk Changed?: files put on the data partition of the image (/data) at build time, so that it
+# boots straight into the monitor. Host paths are relative to image/, where tools/qnx_vm.sh runs
+# mkqnximage. Needs the programs built (cmake --build --preset qnx-x86_64) and the pose models
+# fetched (tools/fetch_pose_models.sh) first. tools/qnx_deploy.sh replaces them later on a running image.
+[uid=0 gid=0 perms=755] gait-resmgr=../build/qnx-x86_64/bin/gait-resmgr
+[uid=0 gid=0 perms=755] gait-capture=../build/qnx-x86_64/bin/gait-capture
+[uid=0 gid=0 perms=755] gait-analyse=../build/qnx-x86_64/bin/gait-analyse
+[uid=0 gid=0 perms=755] gait-dashboard=../build/qnx-x86_64/bin/gait-dashboard
+[uid=0 gid=0 perms=755] gait-run.sh=../apps/gait-run.sh
+[uid=0 gid=0 perms=755] gait-launch.sh=../qnx-image/gait-launch.sh
+[uid=0 gid=0 perms=755] gait-setup.sh=../qnx-image/gait-setup.sh
+[uid=0 gid=0 perms=644 dperms=755] pose/pose_detector.tflite=../models/pose/pose_detector.tflite
+[uid=0 gid=0 perms=644 dperms=755] pose/pose_landmarks_detector.tflite=../models/pose/pose_landmarks_detector.tflite
+[uid=0 gid=600 type=dir dperms=770] gait

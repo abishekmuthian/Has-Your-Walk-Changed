@@ -9,9 +9,14 @@ testdata/labels/
 
 # QEMU image: generated files, SSH host keys and local options (rebuilt with mkqnximage)
 image/
+# the image as it was before the rebuild of Nov 27, 2026 (local fallback only)
+image-before-item5/
 
 # build output
 build/
+
+# downloaded models (tools/fetch_pose_models.sh)
+models/
 
 # python
 __pycache__/

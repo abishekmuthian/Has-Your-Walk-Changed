@@ -61,9 +61,15 @@ on_qnx() { timeout 60 ssh -n "${ssh_opts[@]}" "root@$ip" "$@"; }
 pidfile="$root/image/output/qemu.pid"
 # QEMU of this image, by its pid file or, since mkqnximage's stop removes the pid file even when
 # the process does not exit, by its command line. Never boot a second QEMU on the same disk.
+# The disk path on the command line is relative (output/disk-qemu.vmdk), so a second image built
+# elsewhere matches it too: keep only QEMUs whose working directory is this image's.
 qemu_pids() {
+    local p
     { [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2> /dev/null && cat "$pidfile"
-      pgrep -f 'qemu-system-x86_64 .*file=output/disk-qemu.vmdk'; } | sort -u
+      pgrep -f 'qemu-system-x86_64 .*file=output/disk-qemu.vmdk'; } | sort -u |
+    while read -r p; do
+        [ "$(readlink "/proc/$p/cwd" 2> /dev/null)" = "$root/image" ] && echo "$p"
+    done
 }
 qemu_alive() { [ -n "$(qemu_pids)" ]; }
 
@@ -126,7 +132,8 @@ while true; do
             missing) state="no-run-script"; [ "$last_state" != "$state" ] && log "/data/gait-run.sh is not installed (tools/qnx_deploy.sh); nothing started" ;;
             stopped) state="stopped"; [ "$last_state" != "$state" ] && log "recording stopped on purpose (/data/gait/run.stop present): not restarting it" ;;
             0) state="started"; log "recording loops not running: $(on_qnx '/data/gait-run.sh start' 2>&1 | grep -E '^(gait-|already|loop)' | tr '\n' ';')" ;;
-            [1-9]*) state="ok" ;;   # all of gait-run.sh's loops (2 before step 11, 3 since)
+            [1-9]*) state="ok" ;;   # all of gait-run.sh's loops, or under slm all four programs (same status lines)
+            # part: some not running (under slm: also ones slm gave up on; restart brings them back)
             *) state="restarted"; log "not all recording loops running ($loops): $(on_qnx '/data/gait-run.sh restart' 2>&1 | grep -E '^(gait-|loop)' | tr '\n' ';')" ;;
         esac
         [ "$state" = ok ] && [ "$last_state" != ok ] && [ -n "$last_state" ] && log "recording running again (image at $ip, ${free_mb} MB free)"
