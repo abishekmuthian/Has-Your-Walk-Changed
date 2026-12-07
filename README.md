@@ -4,22 +4,22 @@
 
 A walking monitor that runs on **QNX 8.0** in a QEMU virtual machine (x86_64). QNX reads live
 H.264 video from an ordinary indoor camera over RTSP. It finds the moments when someone walks
-across the room side-on and recognises who it is by face. For each crossing it measures
-walking speed, stride time, stance share and double-support share. Each person's walking
+across the room side-on and recognises who it is by face. **For each crossing it measures
+walking speed, stride time, stance share and double-support share**. Each person's walking
 speed is then compared with **that person's own baseline**, separately for each walking
 direction. A small web dashboard served from QNX shows the trend.
 
 All the processing (video decoding, pose estimation, face recognition, gait analysis and
 scoring) happens on QNX. Video, faces and names never leave the device.
 
-It reports a wellness trend. It is not a medical device and does not diagnose anything.
+Disclaimer: It reports a wellness trend. It is not a medical device and does not diagnose anything.
 
 ## How it uses QNX
 
 Everything in the pipeline is built with the QNX SDP 8.0 toolchain and runs as QNX processes on
 the QNX 8.0 image.
 
-In short, by the QNX technologies the hackathon names:
+In short, by QNX technology:
 
 - **Resource manager:** `/dev/gait` (`gait-resmgr`) is the app's data layer. People, scores,
   trends and face pictures are files that `ls` and `cat` can read, and the dashboard sends its
@@ -32,32 +32,32 @@ In short, by the QNX technologies the hackathon names:
 - **Boot customisation:** the image built by `mkqnximage --extra-dirs=qnx-image` boots straight
   into the monitor, with no install or login step.
 - **Real-time services:** the camera reader thread runs at `SCHED_FIFO` 30 as a non-root user and
-  stamps every frame with the QNX monotonic clock, because the camera's own timestamps jump.
+  stamps every frame with the QNX monotonic clock, because the camera's own timestamps are not reliable.
 - **Security policies:** each program runs as its own user and its own security type, and gets
-  only the rights it was seen to use. The analyser cannot reach the network stack even as root,
-  and the camera reader cannot open `/dev/gait`, where the faces are.
+  only the rights it needs. The analyser cannot reach the network stack even as root,
+  and the camera reader cannot open `/dev/gait`, where the people data is located.
 
 The QNX-specific parts in detail:
 
 | Where | QNX feature | What to look at |
 |---|---|---|
-| `apps/resmgr/resmgr.cpp` (`gait-resmgr`) | **Resource manager**: `dispatch_create`, `resmgr_attach` with `_RESMGR_FLAG_DIR`, `iofunc_open`/`iofunc_read_verify`/`iofunc_write_verify`, own `io_open`, `io_read` (including `_IO_XTYPE_READDIR`), `io_write`, `io_devctl`, `io_notify` handlers | `ls -l /dev/gait` lists `status`, `people`, `scores`, `p5`, `p5.trend`, `p5.ppm`, `ctl`. `cat /dev/gait/status` and `cat /dev/gait/scores` work with ordinary tools. Each file's text is made when the file is opened, so every reader sees one consistent version |
-| `apps/resmgr/gait_resmgr.hpp`, `apps/analyse/analyse.cpp` | **`devctl()`** with a custom command, `DCMD_GAIT_SEGMENT`: `gait-analyse` hands each analysed segment to `gait-resmgr`, which is the only writer of the people data | `sendSegment()` in `gait_resmgr.hpp` |
-| `apps/resmgr/resmgr.cpp`, `tests/notify_wait/` | **`iofunc_notify`/`iofunc_notify_trigger`**: `select()` or `ionotify()` on `/dev/gait/scores` wakes when a score has changed | `notify_wait /dev/gait/scores 60` blocks until the next change |
-| `apps/dashboard/dashboard.cpp` (`gait-dashboard`) | **Message-passing priority inheritance**: the dashboard runs at priority 9, and its reads of `/dev/gait` are QNX messages, so `gait-resmgr` serves them at the dashboard's priority | The page stays responsive while `gait-analyse` fills both CPUs |
-| `apps/capture/capture.cpp` (`gait-capture`) | **Real-time thread scheduling** (`pthread_setschedparam`): the RTSP reader thread at `SCHED_FIFO` 30, the person detector at `SCHED_RR` 10, the segment writer at `SCHED_RR` 9. **Frame times from the QNX monotonic clock** (`CLOCK_MONOTONIC`, `clock_nanosleep` for replay), because the camera's own timestamps jump | `pidin -P gait-capture` shows the threads and their priorities. Every frame's QNX arrival time is in the segment's `.csv` |
-| `apps/analyse/analyse.cpp` (`gait-analyse`) | Priority 8, below every capture thread, so analysis never takes the CPU from recording | Recording was measured with 0 dropped frames while analysis ran at full load |
-| `apps/capture/capture.cpp` | **qnx6 file system**: the disk guard uses `statvfs`, and calls `sync()` before checking again, because qnx6 shows freed space only after its next snapshot | `freeMb()`, `deleteOldestAnalysed()` |
-| `qnx-image/snippets/slm.gait`, `qnx-image/gait-launch.sh` | **`slm`, the System Launch and Monitor**, starts the four programs at boot in dependency order (`gait-resmgr` counts as up once `/dev/gait` exists; the others depend on it "stateless", so a restart of it leaves them running) and restarts any that dies after 5 s, with back-off. With `mkqnximage`'s default start line (`slm -R 2/min`) slm gives up on a program after its third death in about a minute; `qnx-image/snippets/ifs_start.~30.builtin` raises that to 30 an hour (six kills in a row all came back). `apps/gait-run.sh` is the front end (`slmctl`) | `slmctl listall`; `slay -s KILL gait-resmgr`: `/dev/gait` is back within about 5 s. `slmctl "stop gait-capture"` lets it finish the open segment first |
-| `qnx-image/policy.txt`, `qnx-image/gait-setup.sh` | **Security policy** (`secpol`, enforced with `mkqnximage --secpol=secure`): each program runs as its own non-root user and its own security type, with only what it needs. Generated by `secpolgenerate` from the programs at work (`--secpol=develop`), then compiled with `secpolcompile` and enforced, so anything not in it is refused. The root login over SSH stays the administrator. `gait-analyse` gets no network, `gait-capture` cannot reach `/dev/gait` (so no faces), only `gait-resmgr` may attach a path | `pidin -f an_` shows the types. The refusals are in "Build and run", step 4 |
-| `qnx-image/snippets/data_files.gait`, `tools/qnx_vm.sh` | **Boot customisation** through `mkqnximage --extra-dirs`: the programs, start scripts and pose models are built into the image, which boots straight into the monitor (the four programs run 7 to 8 s after the kernel starts) | `tools/qnx_vm.sh build && tools/qnx_vm.sh start`, then `/data/gait-run.sh status`: no install step |
-| `tools/build_tflite_qnx.sh`, `cmake/tflite_qnx.cmake` | **TensorFlow Lite 2.16.1 with XNNPACK** cross-built for QNX x86_64 from the `qnx-ports/build-files` port | Pose model outputs on QNX are bit-identical to the same models on Linux |
-| `tools/build_ffmpeg_qnx.sh`, `cmake/ffmpeg_qnx.cmake` | **FFmpeg 8.0** cross-built for QNX with the H.264 decoder (the published QNX package has it disabled), RTSP and swscale | A recorded clip decodes on QNX to the same MD5 as on Linux, frame for frame (`tests/rtsp_frame`) |
-| `pose/`, `face/` | MediaPipe's video-mode pose landmarker (MediaPipe has no QNX build) and YuNet and SFace face models, all running on TFLite on QNX | 31 to 37 frames per second for pose in the 2-CPU VM (`tests/pose_clip`) |
-| `tools/qnx_vm.sh` | **QEMU image** built with `mkqnximage --type=qemu` (512 MB `/data`, `--slm=yes`, `--secpol=secure`), booted headless under KVM | `tools/qnx_vm.sh build`, `start`, `ip` |
-| `tools/qnx_cut_camera.sh` | **pf in io-sock**, QNX's network stack, for fault injection: it blocks only the camera's RTSP port to simulate a camera outage | `gait-capture` notices after 10 s, closes the open segment and resumes by itself |
-| `tests/smoke/hello_qnx.c` | Native message passing: `ChannelCreate`, `ConnectAttach`, `MsgSendPulse`, `MsgReceivePulse` | The first toolchain check on the image |
-| `cmake/qnx800-x86_64.toolchain.cmake`, `CMakePresets.json` | The QNX SDP 8.0 compilers (`qcc`/`q++`, `gcc_ntox86_64`) as a CMake toolchain | `cmake --preset qnx-x86_64` |
+| [`apps/resmgr/resmgr.cpp`](apps/resmgr/resmgr.cpp) (`gait-resmgr`) | **Resource manager**: `dispatch_create`, `resmgr_attach` with `_RESMGR_FLAG_DIR`, `iofunc_open`/`iofunc_read_verify`/`iofunc_write_verify`, own `io_open`, `io_read` (including `_IO_XTYPE_READDIR`), `io_write`, `io_devctl`, `io_notify` handlers | `ls -l /dev/gait` lists `status`, `people`, `scores`, `p5`, `p5.trend`, `p5.ppm`, `ctl`. `cat /dev/gait/status` and `cat /dev/gait/scores` work with ordinary tools. Each file's text is made when the file is opened, so every reader sees one consistent version |
+| [`apps/resmgr/gait_resmgr.hpp`](apps/resmgr/gait_resmgr.hpp), [`apps/analyse/analyse.cpp`](apps/analyse/analyse.cpp) | **`devctl()`** with a custom command, `DCMD_GAIT_SEGMENT`: `gait-analyse` hands each analysed segment to `gait-resmgr`, which is the only writer of the people data | `sendSegment()` in `gait_resmgr.hpp` |
+| [`apps/resmgr/resmgr.cpp`](apps/resmgr/resmgr.cpp), [`tests/notify_wait/`](tests/notify_wait) | **`iofunc_notify`/`iofunc_notify_trigger`**: `select()` or `ionotify()` on `/dev/gait/scores` wakes when a score has changed | `notify_wait /dev/gait/scores 60` blocks until the next change |
+| [`apps/dashboard/dashboard.cpp`](apps/dashboard/dashboard.cpp) (`gait-dashboard`) | **Message-passing priority inheritance**: the dashboard runs at priority 9, and its reads of `/dev/gait` are QNX messages, so `gait-resmgr` serves them at the dashboard's priority | The page stays responsive while `gait-analyse` fills both CPUs |
+| [`apps/capture/capture.cpp`](apps/capture/capture.cpp) (`gait-capture`) | **Real-time thread scheduling** (`pthread_setschedparam`): the RTSP reader thread at `SCHED_FIFO` 30, the person detector at `SCHED_RR` 10, the segment writer at `SCHED_RR` 9. **Frame times from the QNX monotonic clock** (`CLOCK_MONOTONIC`, `clock_nanosleep` for replay), because the camera's own timestamps jump | `pidin -P gait-capture` shows the threads and their priorities. Every frame's QNX arrival time is in the segment's `.csv` |
+| [`apps/analyse/analyse.cpp`](apps/analyse/analyse.cpp) (`gait-analyse`) | Priority 8, below every capture thread, so analysis never takes the CPU from recording | Recording was measured with 0 dropped frames while analysis ran at full load |
+| [`apps/capture/capture.cpp`](apps/capture/capture.cpp) | **qnx6 file system**: the disk guard uses `statvfs`, and calls `sync()` before checking again, because qnx6 shows freed space only after its next snapshot | `freeMb()`, `deleteOldestAnalysed()` |
+| [`qnx-image/snippets/slm.gait`](qnx-image/snippets/slm.gait), [`qnx-image/gait-launch.sh`](qnx-image/gait-launch.sh) | **`slm`, the System Launch and Monitor**, starts the four programs at boot in dependency order (`gait-resmgr` counts as up once `/dev/gait` exists; the others depend on it as "stateless", so restarting it doesn't kill them) and restarts any that dies after 5 s, with back-off. With `mkqnximage`'s default start line (`slm -R 2/min`) slm gives up on a program after its third death in about a minute; `qnx-image/snippets/ifs_start.~30.builtin` raises that to 30 an hour. `apps/gait-run.sh` is the front end (`slmctl`) | `slmctl listall`; `slay -s KILL gait-resmgr`: `/dev/gait` is back within about 5 s. `slmctl "stop gait-capture"` lets it finish the open segment first |
+| [`qnx-image/policy.txt`](qnx-image/policy.txt), [`qnx-image/gait-setup.sh`](qnx-image/gait-setup.sh) | **Security policy** (`secpol`, enforced with `mkqnximage --secpol=secure`): each program runs as its own non-root user and its own security type, with only what it needs. Generated by `secpolgenerate` from what the programs used while running in develop mode (`--secpol=develop`), then compiled with `secpolcompile` and enforced, so anything not in it is refused. The root login over SSH stays the administrator. `gait-analyse` gets no network, `gait-capture` cannot reach `/dev/gait` (so no faces), only `gait-resmgr` may attach a path | `pidin -f an_` shows the types. The refusals are in "Build and run", step 4 |
+| [`qnx-image/snippets/data_files.gait`](qnx-image/snippets/data_files.gait), [`tools/qnx_vm.sh`](tools/qnx_vm.sh) | **Boot customisation** through `mkqnximage --extra-dirs`: the programs, start scripts and pose models are built into the image, which boots straight into the monitor | `tools/qnx_vm.sh build && tools/qnx_vm.sh start`, then `/data/gait-run.sh status`: no install step |
+| [`tools/build_tflite_qnx.sh`](tools/build_tflite_qnx.sh), [`cmake/tflite_qnx.cmake`](cmake/tflite_qnx.cmake) | **TensorFlow Lite 2.16.1 with XNNPACK** cross-built for QNX x86_64 from `qnx-ports/tensorflow` with the patches in `qnx-ports/build-files` | `tests/pose_still` runs both pose models on a still frame on QNX |
+| [`tools/build_ffmpeg_qnx.sh`](tools/build_ffmpeg_qnx.sh), [`cmake/ffmpeg_qnx.cmake`](cmake/ffmpeg_qnx.cmake) | **FFmpeg 8.0** cross-built for QNX with the H.264 decoder (the published QNX package has it disabled), RTSP and swscale | `tests/rtsp_frame` decodes a stream or file on QNX and prints a per-frame MD5 in FFmpeg's `framemd5` layout |
+| [`pose/`](pose), [`face/`](face) | Video-mode pose landmarker in C++ on TFLite (detector, crop, heat-map refinement, frame-to-frame tracking, smoothing), and the YuNet and SFace face models, all on TFLite on QNX | `tests/pose_clip` runs the pose pipeline over a whole clip on QNX |
+| [`tools/qnx_vm.sh`](tools/qnx_vm.sh) | **QEMU image** built with `mkqnximage --type=qemu` (512 MB `/data`, `--slm=yes`, `--secpol=secure`), booted headless under KVM | `tools/qnx_vm.sh build`, `start`, `ip` |
+| [`tools/qnx_cut_camera.sh`](tools/qnx_cut_camera.sh) | **pf in io-sock**, QNX's network stack, for fault injection: it blocks only the camera's RTSP port to simulate a camera outage | `gait-capture` notices after 10 s, closes the open segment and resumes by itself |
+| [`tests/smoke/hello_qnx.c`](tests/smoke/hello_qnx.c) | Native message passing: `ChannelCreate`, `ConnectAttach`, `MsgSendPulse`, `MsgReceivePulse` | The first toolchain check on the image |
+| [`cmake/qnx800-x86_64.toolchain.cmake`](cmake/qnx800-x86_64.toolchain.cmake), [`CMakePresets.json`](CMakePresets.json) | The QNX SDP 8.0 compilers (`qcc`/`q++`, `gcc_ntox86_64`) as a CMake toolchain | `cmake --preset qnx-x86_64` |
 
 **Why QNX: gait is timing.** A stride takes about 1.4 s, and the changes worth reporting are a
 few percent of it, tens of milliseconds. The camera's own timestamps jump forwards and backwards
@@ -67,8 +67,8 @@ reader runs at `SCHED_FIFO` 30, above everything else. It stamps each frame as i
 while the pose analysis keeps both CPUs busy: measured at every frame, about 1,500 a minute, 0
 dropped.
 
-From those arrival times each recording gets its real frame rate. The camera changed from 25 to
-29.8 fps one night, and counting frames at 25 fps would have made every stride 19% too long.
+From those arrival times each recording gets its real frame rate. For example, if the camera
+changes from 25 to 29.8 fps, counting frames at 25 fps would make every stride 19% too long.
 Timing inside QEMU cannot support hard latency figures, so none are given. The rest of what QNX
 gives the device:
 
@@ -85,13 +85,6 @@ gives the device:
 - **Crash-safe storage:** the VM was powered off hard three times, and the recorder resumed each
   time with nothing half-written.
 
-`gait-core/`, `people/` and `dashboard/` are plain C++17 on purpose. Their unit tests run on the
-Linux host and on QNX, and QNX's results are compared with a Python reference. This is how two
-QNX-specific behaviours were found and handled: QNX's `strtod` and `printf("%a")` differ from
-glibc.
-
-Planned but not built: shared-memory frame transport, and kernel tracing.
-
 ## What's new here
 
 - **A gait method for the walks a home actually has.** Clinical gait tests use long corridors;
@@ -102,39 +95,21 @@ Planned but not built: shared-memory frame transport, and kernel tracing.
 - **Each person compared only with themselves.** Changes are judged against the person's own
   range and against published sizes of a meaningful change (about 0.05 and 0.10 m/s), never
   against clinical cut-offs that short indoor paths cannot be compared with.
-- **Passive.** Nobody walks on request and nobody labels anything. People are told apart by
-  face on the device and named afterwards in the dashboard.
-- **QNX's path name space as the app's data model.** People, scores and trends are files under
-  `/dev/gait`, owned by one resource manager. The dashboard is just another client, with no more
-  rights than a shell, and a refused command comes back with the owner's reason.
+- **Completely passive:** No walking on cue (which avoids the white-coat effect), no manual tagging. People are clustered by face on-device and named later in the dashboard.
+- **QNX namespace as the API:** People, scores, and trends are files under `/dev/gait`. The dashboard is just another client with no extra privileges, and refused commands return the resource manager's reason.
 - **On-device AI that measures its own error.** The pose and face models run on TensorFlow Lite
   on QNX. Before a number is shown, the pipeline's own error is measured on QNX by re-running the
   same recordings with invisible changes to the frames. Walking speed moves by 0.2 to 0.3%, so it
   is shown. Stride-to-stride variability moves by more than the effect it would have to detect,
-  so it is hidden.
+  so it is hidden from the dashboard.
 
-## Built during the hackathon
-
-This repository was started on Nov 16, 2026, during the submission period, and everything in
-it was written then:
-
-- the QNX build and the image workflow
-- the TFLite and FFmpeg cross-builds
-- the C++ pose pipeline on TFLite
-- continuous capture
-- crossing detection and the gate that decides which crossings count
-- face recognition
-- the per-person baselines and score
-- the `/dev/gait` resource manager
-- the dashboard
-- the boot image, its `slm` configuration and its security policy
-- the host tools and the Python reference used to check the C++
+## References
 
 The gait-event method (zero-phase Butterworth filter, spline gap filling, heel strikes and
 toe-offs from the foot-hip signal) follows C.-S. Hii et al., "Automated Gait Analysis Based on
 a Marker-Free Pose Estimation Model", *Sensors* 23 (2023), 6489, with the paper's thresholds
 unchanged. The idea of pooling many short crossings per walking direction, and the score
-rules, are new here.
+rules, are new here and have not been clinically validated.
 
 ## Target and toolchain
 
@@ -144,12 +119,13 @@ rules, are new here.
 | Target | **x86_64 QEMU** virtual machine, built with `mkqnximage --type=qemu --arch=x86_64`, run under KVM with 2 CPUs. No hardware board |
 | Toolchain | QNX SDP 8.0 `qcc`/`q++` (GCC 12.2.0, `gcc_ntox86_64`), C++17, CMake 3.22 or newer (`cmake/qnx800-x86_64.toolchain.cmake`) |
 | Host used | Fedora 44 x86_64 with KVM, QEMU 10, libvirt (`virbr0`), `bridge-utils` (`brctl`), `nasm`, `uv` (Python prototype only) |
-| Camera | Any RTSP camera with H.264. Tested with a TP-Link Tapo C110 (1080p, 25 fps) placed side-on to the walking path. No camera: replay a recording |
+| Camera | Any RTSP camera with H.264. Tested with a TP-Link Tapo C110 (1080p, 25 fps) placed side-on to the walking path. |
 
 Third-party pieces, none of them in this repository:
 
-- **TensorFlow Lite 2.16.1**: Apache 2.0, from `qnx-ports/build-files`.
-- **FFmpeg 8.0**: LGPL 2.1 or later. This repository has the build script only, no binaries.
+- **TensorFlow Lite 2.16.1**: Apache 2.0, from `qnx-ports/tensorflow` with the patches in
+  `qnx-ports/build-files`.
+- **FFmpeg 8.0**: LGPL 2.1 or later. **This repository has the build script only, no binaries**.
   H.264 is covered by patents in some countries, so check what applies to you before
   distributing a build.
 - **MediaPipe Pose Landmarker (heavy)** model files: Apache 2.0.
@@ -200,7 +176,7 @@ tools/fetch_pose_models.sh      # models/pose/pose_detector.tflite, pose_landmar
 ```bash
 tools/qnx_vm.sh build     # mkqnximage; root login with ~/.ssh/id_ed25519.pub (SSH_IDENT=... for another key)
 tools/qnx_vm.sh start     # headless; waits for SSH
-tools/qnx_vm.sh ip        # the image's address (DHCP on virbr0)
+IP=$(tools/qnx_vm.sh ip)  # the image's address (DHCP on virbr0), used as $IP below
 
 tools/qnx_run.sh build/qnx-x86_64/bin/hello_qnx     # first check: a pulse over a QNX channel, exits 0
 ```
@@ -265,7 +241,7 @@ ssh root@$IP /data/gait-run.sh status|stop|start
 The face models (`tools/fetch_face_models.sh`, step 1) are not in the image; `qnx_deploy.sh`
 installs them. Without them nobody is told apart.
 
-The dashboard is at `http://IMAGE:8080/`. On it you can name people, merge two entries for the
+The dashboard is at `http://$IP:8080/`. On it you can name people, merge two entries for the
 same person, mark visitors as ignored, remove people, set a height (optional; it only turns
 speed into m/s) and see each scored person's walking-speed chart. Choose a password with
 `tools/qnx_set_dashboard_password.sh`, or `--none` for no password. With no password, the page
@@ -287,7 +263,7 @@ scp build/qnx-x86_64/bin/{dashboard_fixture,gait-resmgr,gait-dashboard} root@$IP
 ssh root@$IP 'cd /data/demo && ./dashboard_fixture people && ./gait-dashboard --no-password demo.pass &&
   { ./gait-resmgr --path /dev/gait-demo --people people --segments segments > resmgr.log 2>&1 & echo $! > resmgr.pid; } &&
   sleep 1 && { ./gait-dashboard --port 8081 --gait /dev/gait-demo --password demo.pass > dashboard.log 2>&1 & echo $! > dashboard.pid; }'
-# open http://IMAGE:8081/ ; afterwards stop the two by process ID (not by name, which would stop the live ones too):
+# open http://$IP:8081/ ; afterwards stop the two by process ID (not by name, which would stop the live ones too):
 ssh root@$IP 'cd /data/demo && kill $(cat dashboard.pid) $(cat resmgr.pid); cd / && rm -rf /data/demo'
 ```
 
@@ -330,12 +306,12 @@ comparisons need recordings that are not in this repository, because they show a
 
 **Stride-to-stride variability is recorded but hidden.** It is the best-supported gait
 stability measure in the literature: about 49 ms for older adults who did not fall, about 106 ms
-for those who later did (Hausdorff 2001). This setup cannot measure it well enough, as one test
-showed:
+for those who later did (Hausdorff 2001). This setup (a 25 fps camera with a short side-on view) cannot
+measure it well enough, as one test showed:
 
 - The test analysed the same 159 recordings four times on QNX. Three of the runs had an
   invisible change to the frames (`gait-analyse --noise`).
-- Our own error came out at **at least 61 to 63 ms, above the whole variability of people who
+- The pipeline's own error came out at **at least 61 to 63 ms, above the whole variability of people who
   did not fall**. What remained after the error differed by walking direction (81 ms against
   145 ms), which a person's own walk would not do.
 - More walks do not fix this, because the error is added to every pair of strides. A faster

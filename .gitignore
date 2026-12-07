@@ -25,6 +25,11 @@ __pycache__/
 
 # Devpost submission draft (pasted into Devpost, not part of the repository)
 devpost-submission.md
+devpost-submission-gemini-hydrogen.md
+/devpost-submission-chatgpt.md
+
+# Alternate README draft
+/readme-chatgpt.md
 
 # Working notes kept private (plan, status, decision log)
 PLAN.md
@@ -35,3 +40,7 @@ AGENT.md
 video-script.md
 /demo-video/
 skills/system/run-workflow/
+devpost-readme-gemini-neon.md
+devpost-submission-gemini-neon.md
+devpost-submission-manual.md
+readme-gemini-neon.md
